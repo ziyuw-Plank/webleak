@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#f2f0e9">
+  <meta name="description" content="EOC：一个完全在浏览器本地运行的暴露面观察站。查看网页能读到多少软硬件、网络与持久化信息；不发送任何指纹。">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src https: http:; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';">
+  <title>EOC — 网页能看见你多少？</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#top" aria-label="EOC 首页">
+      <span class="brand-mark">EOC</span>
+      <span class="brand-copy">EXPOSURE<br>OBSERVATORY</span>
+    </a>
+    <nav class="topnav" aria-label="章节导航">
+      <a href="#browser">身份</a>
+      <a href="#graphics">图形</a>
+      <a href="#network">网络</a>
+      <a href="#local">本地</a>
+      <a href="#permissions">权限</a>
+      <a href="#system">系统</a>
+      <a href="#cve">CVE</a>
+      <a href="#verdict">结论</a>
+    </nav>
+    <div class="topbar-tools">
+      <a class="net-pill" href="#network" title="本页发起的外部请求数量">
+        <i></i><span>外部请求</span><b id="net-count">0</b>
+      </a>
+      <div class="clock">
+        <span id="clock">--:--:--</span>
+        <small id="clock-date">----</small>
+      </div>
+      <button class="menu-toggle" id="menu-toggle" type="button" aria-label="展开导航">☰</button>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-copy">
+        <div class="kicker">
+          <span class="kicker-dot"></span>
+          CLIENT-SIDE EXPOSURE AUDIT / 2026
+        </div>
+        <h1>网页能看见<br><em>你多少？</em></h1>
+        <p class="hero-lede">
+          一次访问，浏览器可能交出你的显卡型号、字体列表、音频栈、时区、屏幕几何、Cookie、历史权限，甚至本机正在运行的服务。
+          这个页面把它们全部展示出来——<strong>不上传指纹，不设分析服务器</strong>。
+        </p>
+        <div class="hero-actions">
+          <a class="btn primary" href="#browser">查看完整报告</a>
+          <button class="btn" type="button" id="export-btn">导出 JSON</button>
+          <a class="text-link" id="offline-link" href="?offline=1">断网模式 ↗</a>
+        </div>
+        <div class="hero-meta">
+          <span>13 个模块</span>
+          <span>本地渲染</span>
+          <span>外部请求逐条审计</span>
+          <span>无第三方脚本</span>
+        </div>
+        <p class="hero-fineprint">页面默认自动执行：CVE 版本匹配、常见网关探测、本机端口扫描。首次点击正文时才会请求本地字体权限。自动扫描可逐项关闭；断网模式会跳过所有网络探测。</p>
+      </div>
+
+      <aside class="hero-card" aria-label="实时指纹摘要">
+        <div class="hero-card-head">
+          <span>DEVICE FINGERPRINT</span>
+          <span class="live"><i></i> LIVE</span>
+        </div>
+        <div class="fp-label">SHA-256 / 本地生成</div>
+        <div class="fp-hash-row">
+          <code id="fp-hash" title="指纹仍在计算">计算中<span class="cursor">_</span></code>
+          <button class="icon-btn" id="copy-fp" type="button" title="复制完整哈希">⧉</button>
+        </div>
+        <div class="score-row" id="hero-score">
+          <div class="hero-score"><b id="score-val">--</b><span>/100</span></div>
+          <div class="hero-score-copy">
+            <span class="eyebrow">IDENTIFIABILITY</span>
+            <strong id="score-label">分析中</strong>
+            <small id="score-note">正在合并稳定信号</small>
+          </div>
+        </div>
+        <div class="meter"><i id="score-bar"></i></div>
+        <div class="hero-stats">
+          <div><b id="stat-signals">0/13</b><span>模块</span></div>
+          <div><b id="stat-requests">0</b><span>外部请求</span></div>
+          <div><b id="stat-ip" class="ip-stat">—</b><span>出口 IP</span></div>
+        </div>
+        <div class="hero-card-foot">
+          <span id="session-mode">LOCAL SESSION</span>
+          <span>CLOCK SKEW <b id="clock-skew">—</b></span>
+        </div>
+      </aside>
+
+      <div class="scroll-hint"><span>SCROLL TO DECODE</span><i>↓</i></div>
+    </section>
+
+
+    <section class="scan-policy" id="scan-policy" aria-labelledby="scan-policy-title">
+      <div class="policy-head">
+        <span class="eyebrow">AUTOMATION / 自动探测</span>
+        <h2 id="scan-policy-title">默认自动执行。<br>随时可以关掉。</h2>
+        <p>加载后自动检查 NVD CVE、探测常见网关并扫描本机端口。首次点击正文时自动请求本地字体权限；浏览器仍会要求你确认。</p>
+      </div>
+      <div class="policy-controls">
+        <label class="policy-switch">
+          <input type="checkbox" id="auto-cve" checked>
+          <span class="switch-box" aria-hidden="true"></span>
+          <span class="switch-text"><b>CVE 自动检查</b><small>把浏览器版本发送给 NVD</small></span>
+        </label>
+        <label class="policy-switch">
+          <input type="checkbox" id="auto-lan" checked>
+          <span class="switch-box" aria-hidden="true"></span>
+          <span class="switch-text"><b>网关自动探测</b><small>8 个常见私有网关，各 1–2 次请求</small></span>
+        </label>
+        <label class="policy-switch">
+          <input type="checkbox" id="auto-fonts" checked>
+          <span class="switch-box" aria-hidden="true"></span>
+          <span class="switch-text"><b>本地字体自动读取</b><small>首次点击正文时请求权限</small></span>
+        </label>
+      </div>
+      <div class="policy-actions">
+        <button class="btn primary small" type="button" id="run-all-scans">立即执行全部探测</button>
+        <span class="auto-status" id="auto-status">自动队列初始化…</span>
+      </div>
+      <p class="policy-note">自动检查会把浏览器产品/版本发送给 NVD；网关探测只向常见私有网关发送单次 HTTP(S) 请求；字体读取需要浏览器权限。关闭开关或使用 <code>?offline=1</code> 可停止对应行为。</p>
+    </section>
+
+    <section class="module" id="browser">
+      <header class="module-head">
+        <div class="module-num">01</div>
+        <div class="module-title">
+          <span class="eyebrow">BROWSER IDENTITY</span>
+          <h2>浏览器身份</h2>
+          <p>软件栈、Client Hints、插件与扩展注入。很多字段不需要任何权限。</p>
+        </div>
+        <div class="module-status tone-accent" data-status>QUEUED</div>
+      </header>
+      <div class="module-body" data-body>
+        <div class="skeleton-card span-4"><i></i><i></i><i></i><i></i></div>
+        <div class="skeleton-card span-4"><i></i><i></i><i></i><i></i></div>
+        <div class="skeleton-card span-4"><i></i><i></i><i></i><i></i></div>
+      </div>
+    </section>
+
+    <section class="module" id="display">
+      <header class="module-head">
+        <div class="module-num">02</div>
+        <div class="module-title">
+          <span class="eyebrow">DISPLAY / LOCALE / TIME</span>
+          <h2>屏幕与区域</h2>
+          <p>分辨率、DPI、媒体偏好、时区、DST 曲线、格式化规则与计时精度。</p>
+        </div>
+        <div class="module-status tone-accent" data-status>QUEUED</div>
+      </header>
+      <div class="module-body" data-body>
+        <div class="skeleton-card span-6"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="skeleton-card span-6"><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+    </section>
+
+    <section class="module" id="hardware">
+      <header class="module-head">
+        <div class="module-num">03</div>
+        <div class="module-title">
+          <span class="eyebrow">HARDWARE / INPUT</span>
+          <h2>硬件与输入</h2>
+          <p>核心与内存档位、电池曲线、已授权外设、传感器和键盘布局。</p>
+        </div>
+        <div class="module-status tone-accent" data-status>QUEUED</div>
+      </header>
+      <div class="module-body" data-body>
+        <div class="skeleton-card span-6"><i></i><i></i><i></i><i></i></div>
+        <div class="skeleton-card span-6"><i></i><i></i><i></i><i></i></div>
+        <div class="skeleton-card span-12"><i></i><i></i></div>
+      </div>
+    </section>
+
+    <section class="module" id="graphics">
+      <header class="module-head">
+        <div class="module-num">04</div>
+        <div class="module-title">
+          <span class="eyebrow">RASTER / GPU</span>
+          <h2>图形指纹</h2>
+          <p>Canvas 像素、WebGL 渲染器与能力上限、WebGPU 适配器信息。</p>
+        </div>
+        <div class="module-status tone-accent" data-status>QUEUED</div>
+      </header>
+      <div class="module-body" data-body>
+        <div class="skeleton-card span-7"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="skeleton-card span-5"><i></i><i></i><i></i><i></i></div>
+      </div>
+    </section>
+
+    <section class="module" id="fonts">
+      <header class="module-head">
+        <div class="module-num">05</div>
+        <div class="module-title">
+          <span class="eyebrow">LOCAL TYPEFACES</span>
+          <h2>字体指纹</h2>
+          <p>系统语言、Office、设计软件和 Linux 发行版都会留下不同的字体集合。</p>
+        </div>
+        <div class="module-status tone-accent" data-status>QUEUED</div>
+      </header>
+      <div class="module-body" data-body>
+        <div class="skeleton-card span-8"><i></i><i></i><i></i><i></i></div>
+        <div class="skeleton-card span-4"><i></i><i></i><i></i></div>
+      </div>
+    </section>
+
+    <section class="module" id="audio">
+      <header class="module-head">
+        <div class="module-num">06</div>
+        <div class="module-title">
+          <span class="eyebrow">AUDIO STACK / MEDIA</span>
+          <h2>音频与语音</h2>
+          <p>离线音频渲染、采样率、语音包、媒体设备、编解码器支持。</p>
+        </div>
+        <div class="module-status tone-accent" data-status>QUEUED</div>
+      </header>
+      <div class="module-body" data-body>
+        <div class="skeleton-card span-7"><i></i><i></i><i></i><i></i></div>
+        <div class="skeleton-card span-5"><i></i><i></i><i></i><i></i></div>
+      </div>
+    </section>
+
+    <section class="module" id="network">
+      <header class="module-head">
+        <div class="module-num">07</div>
+        <div class="module-title">
+          <span class="eyebrow">NETWORK IDENTITY</span>
+          <h2>网络身份</h2>
+          <p>公网 IP、ASN、城市级位置、Cloudflare 边缘视角、WebRTC 候选与外部请求审计。</p>
+        </div>
+        <div class="module-status tone-accent" data-status>QUEUED</div>
+      </header>
+      <div class="module-body" data-body>
+        <div class="skeleton-card span-8"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="skeleton-card span-4"><i></i><i></i><i></i><i></i></div>
+        <div class="skeleton-card span-12"><i></i><i></i></div>
+      </div>
+    </section>
+
+    <section class="module" id="local">
+      <header class="module-head">
+        <div class="module-num">08</div>
+        <div class="module-title">
+          <span class="eyebrow">LOOPBACK / LAN</span>
+          <h2>本地服务</h2>
+          <p>自动扫描 127.0.0.1 常见 HTTP 端口，并探测常见私有网关；仍支持手动单目标探测。</p>
+        </div>
+        <div class="module-status tone-accent" data-status>QUEUED</div>
+      </header>
+      <div class="module-body" data-body>
+        <div class="skeleton-card span-8"><i></i><i></i><i></i><i></i></div>
+        <div class="skeleton-card span-4"><i></i><i></i><i></i></div>
+      </div>
+    </section>
+
+    <section class="module" id="storage">
+      <header class="module-head">
+        <div class="module-num">09</div>
+        <div class="module-title">
+          <span class="eyebrow">PERSISTENCE</span>
+          <h2>存储痕迹</h2>
+          <p>Cookie 罐、Web Storage、IndexedDB、CacheStorage、Service Worker 与配额。</p>
+        </div>
+        <div class="module-status tone-accent" data-status>QUEUED</div>
+      </header>
+      <div class="module-body" data-body>
+        <div class="skeleton-card span-6"><i></i><i></i><i></i><i></i></div>
+        <div class="skeleton-card span-6"><i></i><i></i><i></i><i></i></div>
+      </div>
+    </section>
+
+    <section class="module" id="permissions">
+      <header class="module-head">
+        <div class="module-num">10</div>
+        <div class="module-title">
+          <span class="eyebrow">PERMISSIONS / API SURFACE</span>
+          <h2>权限与 API</h2>
+          <p>历史授权状态、浏览器暴露的 API 矩阵，以及两个需要你手动点击的高级读取。</p>
+        </div>
+        <div class="module-status tone-accent" data-status>QUEUED</div>
+      </header>
+      <div class="module-body" data-body>
+        <div class="skeleton-card span-7"><i></i><i></i><i></i><i></i></div>
+        <div class="skeleton-card span-5"><i></i><i></i><i></i><i></i></div>
+      </div>
+    </section>
+
+    <section class="module" id="system">
+      <header class="module-head">
+        <div class="module-num">11</div>
+        <div class="module-title">
+          <span class="eyebrow">SYSTEM / SOFTWARE TRACES</span>
+          <h2>系统与软件</h2>
+          <p>汇总系统配置、软件痕迹与本地字体；首次点击正文时可自动请求字体权限。</p>
+        </div>
+        <div class="module-status tone-accent" data-status>QUEUED</div>
+      </header>
+      <div class="module-body" data-body>
+        <div class="skeleton-card span-7"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="skeleton-card span-5"><i></i><i></i><i></i><i></i></div>
+      </div>
+    </section>
+
+    <section class="module" id="cve">
+      <header class="module-head">
+        <div class="module-num">12</div>
+        <div class="module-title">
+          <span class="eyebrow">VERSION EXPOSURE</span>
+          <h2>已知漏洞</h2>
+          <p>按浏览器产品与版本自动匹配 NVD 近 120 天记录；可在上方关闭自动检查。</p>
+        </div>
+        <div class="module-status tone-accent" data-status>QUEUED</div>
+      </header>
+      <div class="module-body" data-body>
+        <div class="skeleton-card span-8"><i></i><i></i><i></i><i></i></div>
+        <div class="skeleton-card span-4"><i></i><i></i><i></i><i></i></div>
+      </div>
+    </section>
+
+    <section class="module" id="verdict">
+      <header class="module-head">
+        <div class="module-num">13</div>
+        <div class="module-title">
+          <span class="eyebrow">COMBINED VERDICT</span>
+          <h2>识别度评估</h2>
+          <p>合并稳定信号，生成本地指纹哈希、启发式评分、一致性检查与降低暴露面的建议。</p>
+        </div>
+        <div class="module-status tone-accent" data-status>QUEUED</div>
+      </header>
+      <div class="module-body" data-body>
+        <div class="skeleton-card span-12"><i></i><i></i><i></i></div>
+        <div class="skeleton-card span-5"><i></i><i></i><i></i><i></i></div>
+        <div class="skeleton-card span-7"><i></i><i></i><i></i><i></i></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-main">
+      <div class="footer-brand">
+        <span class="brand-mark">EOC</span>
+        <div>
+          <b>EXPOSURE OBSERVATORY CONSOLE</b>
+          <p>所有采集、哈希与判定都在当前标签页内完成。没有指纹上传，没有分析服务，没有第三方脚本。</p>
+        </div>
+      </div>
+      <div class="footer-actions">
+        <button class="btn small" type="button" id="export-btn-2">导出本页报告</button>
+        <span class="fineprint">JSON 只下载到本机。</span>
+      </div>
+    </div>
+    <div class="footer-grid">
+      <div>
+        <span class="eyebrow">EXTERNAL ENDPOINTS</span>
+        <p>自动：IP 情报（ipwho.is / freeipapi.com）、Cloudflare trace / STUN、NVD CVE（可关闭）、常见网关探测。每一次网络请求都会列在“网络身份 → 外部请求审计”中。</p>
+      </div>
+      <div>
+        <span class="eyebrow">LOCAL PROBES</span>
+        <p>自动探测 127.0.0.1 常见 HTTP 端口与 8 个常见私有网关；手动功能仍只允许私有地址、单目标，不扫描网段。</p>
+      </div>
+      <div>
+        <span class="eyebrow">NOT A SECURITY SCAN</span>
+        <p>CVE 部分只是 NVD 的版本基线匹配，不是漏洞利用、补丁检测或安全认证。请以厂商公告为准。</p>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>EOC / LOCAL SESSION / <span id="footer-year">2026</span></span>
+      <span>Built for inspection, not surveillance.</span>
+    </div>
+  </footer>
+
+  <div class="boot" id="boot" role="dialog" aria-label="初始化本地审计">
+    <div class="boot-grid" aria-hidden="true"></div>
+    <div class="boot-panel">
+      <div class="boot-top">
+        <span>EOC // EXPOSURE OBSERVATORY</span>
+        <span>LOCAL SESSION · <b id="boot-elapsed">0.00s</b></span>
+      </div>
+      <div class="boot-main">
+        <div class="radar" aria-hidden="true">
+          <i></i><i></i><i></i><span></span>
+        </div>
+        <div class="boot-copy">
+          <span class="eyebrow">CLIENT-SIDE AUDIT / BOOT</span>
+          <h2>正在读取<br>设备表面</h2>
+          <p>不发送指纹。只在本页内存中组合信号。</p>
+        </div>
+      </div>
+      <div class="boot-log" id="boot-log">
+        <div class="boot-line"><span>BOOT / local observatory</span></div>
+        <div class="boot-line"><span>POLICY / no fingerprint upload</span></div>
+      </div>
+      <div class="boot-foot">
+        <div class="boot-progress"><i id="boot-bar"></i></div>
+        <div class="boot-meta">
+          <span id="boot-count">0 / 13 模块</span>
+          <button type="button" id="boot-skip">跳过动画</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="assets/js/app.js"></script>
+</body>
+</html>
