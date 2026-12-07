@@ -262,6 +262,7 @@ export function auditStatusClass(status) {
 
 export function requestSummary(entry) {
   if (entry.kind === 'stun') return 'STUN/UDP';
+  if (entry.kind === 'rtt') return 'RTT/HTTP';
   if (entry.kind === 'local') return 'LOCAL';
   return 'HTTP';
 }

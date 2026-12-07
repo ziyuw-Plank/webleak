@@ -72,7 +72,11 @@ Canvas 2D 像素哈希与预览、连续绘制稳定性、OffscreenCanvas、WebG
 `OfflineAudioContext` 指纹、采样率/声道/延迟、语音合成列表、媒体设备数量与标签、编解码器支持、MediaCapabilities。
 
 ### 07 网络身份
-公网 IP、ASN、ISP、城市级位置、Cloudflare 边缘/TLS 参数、WebRTC STUN 候选、HTTP 与 STUN 出口一致性、外部请求审计。
+公网 IP、ASN、ISP、城市级位置、IP 属性（机房 / 住宅 ISP / VPN / 代理 / Tor / 移动）、Cloudflare 边缘/TLS 参数、WebRTC STUN 候选、HTTP 与 STUN 出口一致性、RTT 物理位置校验、DNS 解析器出口、外部请求审计。
+
+- **IP 属性**：优先读取 `ipquery.io` 的 `is_datacenter` / `is_vpn` / `is_proxy` / `is_tor` / `is_mobile` 标记，判断出口更像机房还是 ISP；接口失败时退回 ASN / 组织名称的本地启发式。
+- **RTT 物理位置校验**：浏览器不能发送 ICMP，因此向 8 个地理锚点（AWS S3 区域端点）各发送两次 HTTPS HEAD 请求，取最小往返时延，再与“IP 城市坐标 → 锚点”的直线距离理论下限比较。明显快于物理下限的路径会标为矛盾。
+- **DNS 出口**：通过 `edns.ip-api.com` 的权威 DNS 回显观察递归解析器出口 IP，再查询解析器归属，并与 HTTP 出口国家比较，辅助识别 DNS 泄漏与分流。
 
 ### 08 本地服务
 向 `127.0.0.1` 的常见 HTTP 开发/管理端口发送低速率探测，发现正在运行的本机服务。默认自动探测 8 个常见私有网关的 80/443 端口；另支持**手动单目标**探测，且只允许私有地址。
@@ -102,12 +106,16 @@ Canvas 2D 像素哈希与预览、连续绘制稳定性、OffscreenCanvas、WebG
 
 1. `https://ipwho.is/` — 公网 IP、ASN、ISP、城市级位置
 2. `https://freeipapi.com/api/json` — 主 IP 情报被限流时的备用地理数据
-3. `https://www.cloudflare.com/cdn-cgi/trace` — Cloudflare 看到的出口 IP、边缘节点、TLS/HTTP 参数
-4. `https://api.ipify.org?format=json` — 仅在前两个 IP 服务都失败时兜底取 IP
-5. `stun:stun.cloudflare.com:3478` — 通过 WebRTC STUN 获取公网映射，用于与 HTTP 出口对比
-6. `https://services.nvd.nist.gov/rest/json/cves/2.0` — 默认自动执行的 CVE 版本匹配（可在自动探测栏关闭）
+3. `https://api.ipify.org?format=json` — 仅在前两个 IP 服务都失败时兜底取 IP
+4. `https://api.ipquery.io/<IP>` — 公网出口的机房 / VPN / 代理 / Tor / 移动网络标记
+5. `https://edns.ip-api.com/json` — 通过权威 DNS 回显观察系统解析器出口
+6. `https://api.ipquery.io/<DNS 解析器 IP>` — 解析器的国家、城市与 ASN
+7. `https://www.cloudflare.com/cdn-cgi/trace` — Cloudflare 看到的出口 IP、边缘节点、TLS/HTTP 参数
+8. `https://s3.<region>.amazonaws.com/eoc-rtt-probe` — 8 个地理锚点各 2 次 HTTPS HEAD（最多 16 次），用于 RTT 物理位置校验
+9. `stun:stun.cloudflare.com:3478` — 通过 WebRTC STUN 获取公网映射，用于与 HTTP 出口对比
+10. `https://services.nvd.nist.gov/rest/json/cves/2.0` — 默认自动执行的 CVE 版本匹配（可在自动探测栏关闭）
 
-这些请求会携带你的 IP 和浏览器默认 HTTP 头（User-Agent、Accept-Language、TLS 指纹等），NVD 请求还会携带浏览器产品/版本；但不会携带 Canvas、字体、音频、设备型号或本页采集结果。所有请求都使用 `credentials: omit` 与 `referrerPolicy: no-referrer`。
+这些请求会携带你的 IP 和浏览器默认 HTTP 头（User-Agent、Accept-Language、TLS 指纹等），NVD 请求还会携带浏览器产品/版本；但不会携带 Canvas、字体、音频、设备型号或本页采集结果。所有请求都使用 `credentials: omit` 与 `referrerPolicy: no-referrer`。RTT 探测只发送 HEAD，不下载响应体；DNS 回显请求会让 `edns.ip-api.com` 的权威 DNS 看到解析器 IP，解析器情报请求会把该 IP 发给 `ipquery.io`。
 
 页面里的“外部请求审计”会逐条列出实际发生的请求、目的与发送内容。
 
@@ -148,6 +156,9 @@ Canvas 2D 像素哈希与预览、连续绘制稳定性、OffscreenCanvas、WebG
 - 本地端口探测仅能判断“是否收到 HTTP 响应”，不能读取服务内容，也不能证明存在漏洞。
 - CVE 匹配依赖浏览器声明的版本和 NVD 的 CPE 配置，**不是漏洞扫描**，不能检测 0-day、配置错误、系统库或厂商回填的补丁。NVD 的 Chrome CPE 往往不区分桌面 / Android / iOS，结果可能包含不影响当前平台的记录；页面会按描述文字给出平台提示，但不保证准确。
 - 公网 IP 与地理位置来自第三方数据库，城市级结果可能不准确；VPN/代理会导致 HTTP 与 STUN 出口差异。
+- RTT 校验不是 ICMP ping，而是 HTTPS HEAD 往返时延，包含 TCP/TLS、服务器处理与浏览器调度开销；理论下限使用直线距离与光纤光速，真实路由只会更慢。它只能发现“快得物理上不可能”的矛盾，不能精确反推出真实城市；IP 库误差、Anycast、缓存与拥塞都可能造成误报或漏报。如果所有流量都经同一代理隧道，RTT 也会从代理出口测量，无法区分真实物理位置；该功能主要发现 IP 位置与物理路径不一致的分流、错配或部分隧道。
+- DNS 出口来自 `edns.ip-api.com` 的权威 DNS 回显，反映的是解析该域名时使用的递归解析器出口；浏览器 Secure DNS / DoH、DNS 缓存、Anycast 与代理分流都会改变结果。它不能替代需要唯一域名与服务端日志的完整 DNS 泄漏测试。
+- IP 属性优先使用 `ipquery.io` 风险标记；接口不可用时按 ASN / 组织名称推断，可能把云主机、企业网络或特殊 ISP 分错类。机房 IP 不等同于恶意。
 - 字体枚举受浏览器与系统 fontconfig 行为影响，只能发现代码列表内、且当前浏览器愿意暴露的字体。
 
 ---
@@ -178,6 +189,7 @@ Canvas 2D 像素哈希与预览、连续绘制稳定性、OffscreenCanvas、WebG
             ├── fonts.js
             ├── audio.js
             ├── network.js
+            ├── network-probe.js
             ├── local.js
             ├── storage.js
             ├── permissions.js

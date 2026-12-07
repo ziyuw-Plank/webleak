@@ -41,7 +41,11 @@ export function subscribeAudit(listener) {
 }
 
 export function externalRequestCount() {
-  return entries.filter((entry) => entry.kind === 'http' || entry.kind === 'stun').length;
+  return entries.reduce((sum, entry) => {
+    if (entry.kind === 'http' || entry.kind === 'stun') return sum + 1;
+    if (entry.kind === 'rtt') return sum + (Number(entry.count) || 1);
+    return sum;
+  }, 0);
 }
 
 export function localRequestCount() {

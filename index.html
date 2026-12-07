@@ -233,7 +233,7 @@
         <div class="module-title">
           <span class="eyebrow">NETWORK IDENTITY</span>
           <h2>网络身份</h2>
-          <p>公网 IP、ASN、城市级位置、Cloudflare 边缘视角、WebRTC 候选与外部请求审计。</p>
+          <p>公网 IP、IP 属性（机房 / ISP / 代理）、RTT 物理位置校验、DNS 解析器出口、Cloudflare 边缘视角、WebRTC 候选与外部请求审计。</p>
         </div>
         <div class="module-status tone-accent" data-status>QUEUED</div>
       </header>
@@ -359,7 +359,7 @@
     <div class="footer-grid">
       <div>
         <span class="eyebrow">EXTERNAL ENDPOINTS</span>
-        <p>自动：IP 情报（ipwho.is / freeipapi.com）、Cloudflare trace / STUN、NVD CVE（可关闭）、常见网关探测。每一次网络请求都会列在“网络身份 → 外部请求审计”中。</p>
+        <p>自动：IP 情报（ipwho.is / freeipapi.com / ipify.org）、IP 属性与解析器情报（ipquery.io）、DNS 出口回显（edns.ip-api.com）、Cloudflare trace、8 个 AWS S3 区域端点的 RTT 探测、STUN、NVD CVE（可关闭）、常见网关探测。每一次网络请求都会列在“网络身份 → 外部请求审计”中。</p>
       </div>
       <div>
         <span class="eyebrow">LOCAL PROBES</span>

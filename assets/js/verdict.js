@@ -137,11 +137,25 @@ function signalList(f) {
 function networkSignals(f) {
   const network = f.network || {};
   const cf = network.cloudflare || {};
+  const rtt = network.rtt || {};
+  const dns = network.dns || {};
+  const ipType = network.ipType || {};
+  const rttPresent = rtt.status && rtt.status !== 'unknown' && rtt.status !== 'unavailable';
+  const asn = network.ipwho?.connection?.asn || ipType.asn;
+  const isp = network.ipwho?.connection?.isp || ipType.isp || ipType.org;
+  const city = network.ipwho?.city || network.geo?.city;
+  const country = network.ipwho?.country || network.geo?.country;
+  const asnText = asn
+    ? `${/^as/i.test(String(asn)) ? String(asn).toUpperCase() : `AS${asn}`}${isp ? ` · ${truncate(isp, 36)}` : ''}`
+    : '—';
   return [
     { key: 'ip', label: '公网 IP', weight: 12, present: Boolean(network.publicIp), value: network.publicIp || '不可用' },
-    { key: 'asn', label: 'ASN / 运营商', weight: 5, present: Boolean(network.ipwho?.connection?.asn), value: network.ipwho?.connection ? `AS${network.ipwho.connection.asn} · ${truncate(network.ipwho.connection.isp || '', 36)}` : '—' },
-    { key: 'geo', label: '城市级位置', weight: 4, present: Boolean(network.ipwho?.city), value: [network.ipwho?.city, network.ipwho?.country].filter(Boolean).join(', ') || '—' },
+    { key: 'asn', label: 'ASN / 运营商', weight: 5, present: Boolean(asn), value: asnText },
+    { key: 'geo', label: '城市级位置', weight: 4, present: Boolean(city), value: [city, country].filter(Boolean).join(', ') || '—' },
     { key: 'tls', label: 'TLS / 边缘', weight: 3, present: Boolean(cf.tls), value: [cf.tls, cf.colo].filter(Boolean).join(' / ') || '—' },
+    { key: 'rtt', label: 'RTT 位置校验', weight: 3, present: Boolean(rttPresent), value: rtt.label || '未完成' },
+    { key: 'dns', label: 'DNS 出口', weight: 2, present: Boolean(dns.available), value: dns.agree === true ? '与 HTTP 同国' : dns.agree === false ? '与 HTTP 不同国' : (dns.provider || '解析器未知') },
+    { key: 'iptype', label: 'IP 属性', weight: 2, present: Boolean(ipType.key && ipType.key !== 'unknown'), value: ipType.label || '未分类' },
     { key: 'stun', label: 'STUN 一致性', weight: 2, present: Boolean(network.stunIp), value: network.ipsAgree === true ? '与 HTTP 出口一致' : network.ipsAgree === false ? '与 HTTP 出口不一致' : '未取得 STUN 出口' },
   ];
 }
@@ -175,6 +189,15 @@ export async function buildVerdict(state) {
   const hardware = f.hardware || {};
   const permissions = f.permissions || {};
   const network = f.network || {};
+  const proxyLevel = network.offline ? 'off' : (network.proxySuspicion || 'none');
+  const proxyLabel = proxyLevel === 'high' ? '高' : proxyLevel === 'low' ? '低' : proxyLevel === 'off' ? '—' : '无';
+  const proxyTone = proxyLevel === 'high' ? 'warn' : proxyLevel === 'low' ? 'neutral' : proxyLevel === 'off' ? 'off' : 'good';
+  const dnsPostureTone = network.dns?.agree === true
+    ? 'good'
+    : network.dns?.agree === false ? (network.dns?.publicProvider ? 'neutral' : 'warn') : 'neutral';
+  const dnsPostureLabel = network.dns?.agree === true
+    ? '同国'
+    : network.dns?.agree === false ? '不同国' : '未知';
   const cve = state.cveSummary || null;
 
   const stableInput = {
@@ -262,6 +285,23 @@ export async function buildVerdict(state) {
         : network.ipsAgree === true ? '两个出口一致。' : '无法比较（缺少一侧结果）。',
     },
     {
+      label: 'RTT / IP 位置',
+      ok: !['mismatch', 'suspicious'].includes(network.rtt?.status),
+      text: network.rtt?.summary || '没有可用的 RTT 位置校验。',
+    },
+    {
+      label: 'DNS / HTTP 出口',
+      ok: !(network.dns?.available && network.dns?.agree === false && !network.dns?.publicProvider),
+      text: network.dns?.available ? (network.dns.hint || '已取得解析器出口。') : '没有取得 DNS 解析器出口。',
+    },
+    {
+      label: 'IP 属性',
+      ok: !network.ipType?.proxyLike,
+      text: network.ipType?.key && network.ipType.key !== 'unknown'
+        ? `${network.ipType.label}：${network.ipType.proxyLike ? '公网出口更像机房或代理网络，不代表住宅网络位置。' : '未发现机房 / 代理标记。'}`
+        : '没有取得可用的 IP 属性。',
+    },
+    {
       label: '权限历史',
       ok: (permissions.permissionCounts?.granted || 0) === 0,
       text: permissions.permissionCounts?.granted
@@ -335,6 +375,10 @@ export async function buildVerdict(state) {
         <div><span>权限</span>${badge(`${permissions.permissionCounts?.granted || 0} granted`, permissions.permissionCounts?.granted ? 'warn' : 'good')}</div>
         <div><span>外部请求</span>${badge(`${network.externalRequests ?? '—'}`, 'neutral')}</div>
         <div><span>WebRTC mDNS</span>${badge(network.rtc?.mdnsCount ? '启用' : '未见', network.rtc?.mdnsCount ? 'good' : 'neutral')}</div>
+        <div><span>RTT / IP</span>${badge(network.offline ? '—' : (network.rtt?.label || '—'), network.offline ? 'off' : (network.rtt?.tone || 'neutral'))}</div>
+        <div><span>DNS 出口</span>${badge(network.offline ? '—' : dnsPostureLabel, network.offline ? 'off' : dnsPostureTone)}</div>
+        <div><span>IP 属性</span>${badge(network.offline ? '—' : (network.ipType?.label || '—'), network.offline ? 'off' : (network.ipType?.tone || 'neutral'))}</div>
+        <div><span>代理迹象</span>${badge(proxyLabel, proxyTone)}</div>
         <div><span>离线模式</span>${badge(network.offline ? '是' : '否', network.offline ? 'good' : 'neutral')}</div>
       </div>
       <div class="verdict-cve" data-role="verdict-cve">${cveLine(cve)}</div>
@@ -344,7 +388,7 @@ export async function buildVerdict(state) {
         <li><b>对抗指纹，而不只是清 Cookie。</b><span>Tor Browser、Firefox 的 resistFingerprinting、Brave 的随机化会改变 Canvas、字体、音频与 WebRTC 行为；普通无痕模式不够。</span></li>
         <li><b>把权限当成身份数据。</b><span>麦克风、摄像头、地理位置、通知、蓝牙、USB 的授权历史会被网站记住；定期在站点设置中撤销。</span></li>
         <li><b>不要让开发服务监听 0.0.0.0。</b><span>本页发现的管理/调试端口若暴露在局域网，风险远高于浏览器指纹。使用完关闭 9222、2375、11434 等端口。</span></li>
-        <li><b>检查 VPN 与 WebRTC 出口。</b><span>HTTP 与 STUN 出口不一致会暴露真实网络路径。需要时禁用 WebRTC 或使用强制隧道的浏览器配置。</span></li>
+        <li><b>检查 VPN、DNS 与 WebRTC 出口。</b><span>HTTP 与 STUN 出口不一致、RTT 快于 IP 位置的物理下限、DNS 解析器与 HTTP 出口不同国，都会暴露链路不一致。需要时禁用 WebRTC、修正系统 DNS 或使用强制隧道的浏览器配置。</span></li>
         <li><b>高风险场景使用隔离环境。</b><span>独立浏览器 profile、虚拟机、禁用 JavaScript，比安装更多“反指纹”扩展更可靠；扩展本身也会被检测。</span></li>
         <li><b>保持浏览器更新。</b><span>CVE 检查只是版本基线；以厂商安全公告和实际补丁级别为准，不要依赖网页的“未发现”结论。</span></li>
       </ol>

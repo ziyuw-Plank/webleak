@@ -623,6 +623,7 @@ code.hash { font-size: 11px; }
 .kind { display: inline-block; padding: 1px 5px; border: 1px solid var(--line-soft); font-size: 7px; font-weight: 700; letter-spacing: .06em; }
 .kind-http { border-color: var(--red); color: var(--red); }
 .kind-stun { border-color: var(--ink); color: var(--ink); }
+.kind-rtt { border-color: var(--ink); color: var(--ink); }
 .kind-local { border-color: var(--green); color: var(--green); }
 .endpoint { max-width: 290px; word-break: break-all; }
 
@@ -653,6 +654,10 @@ code.hash { font-size: 11px; }
 .audit-lede b { color: var(--red); font-family: var(--mono); font-size: 22px; font-weight: 400; }
 .audit-table { min-width: 780px; }
 .audit-table td { font-size: 10px; }
+.rtt-wrap { margin-top: 12px; }
+.rtt-table { min-width: 520px; }
+.rtt-table td { font-size: 10.5px; }
+.rtt-table small { display: block; color: var(--gray); font-size: 8.5px; line-height: 1.4; }
 .scan-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 14px; }
 .scan-head .eyebrow { display: block; margin-bottom: 4px; }
 .scan-head h3 { margin: 2px 0 0; font-size: 16px; font-weight: 700; }
